@@ -5,6 +5,7 @@ with [ooz](https://github.com/jb41/ooz). Each game takes about 2 minutes and cos
 
 ![Nine agents playing E1M1](media/doom-3x3.gif)
 
+https://github.com/user-attachments/assets/d615ee82-0a5d-40d9-aab0-868884b976f6
 The full run: [media/doom-3x3.mp4](media/doom-3x3.mp4) (26 s, 3x3).
 
 ## Run it
