@@ -108,7 +108,7 @@ def readout(state, visited, route, trail):
 
 
 def png_b64(frame):
-    return base64.b64encode(iio.imwrite("<bytes>", frame, extension=".png")).decode()
+    return base64.b64encode(iio.imwrite("<bytes>", frame, extension=".jpg", quality=75)).decode()
 
 
 def ask(frame, text, history):
@@ -121,7 +121,7 @@ def ask(frame, text, history):
             {"role": "system", "content": SYSTEM},
             {"role": "user", "content": [
                 {"type": "text", "text": f"Last actions: {', '.join(history[-8:]) or 'none'}.\n{text}"},
-                {"type": "image_url", "image_url": {"url": "data:image/png;base64," + png_b64(frame)}},
+                {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + png_b64(frame)}},
             ]},
         ],
     }

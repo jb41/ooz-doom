@@ -9,6 +9,8 @@ n=$#
 side=$(awk -v n="$n" 'BEGIN { s = int(sqrt(n) + 0.5); print (s * s == n) ? s : 0 }')
 [ "$side" -gt 0 ] || { echo "$n videos do not make a square grid" >&2; exit 2; }
 HOLD=2                                   # seconds every tile stays on its end card after the longest game
+# The grid is scaled down to fit in 1920x1080, keeping its aspect (10x10 of 320x240 tiles becomes 1440x1080).
+FIT="scale=w='min(iw,1920)':h='min(ih,1080)':force_original_aspect_ratio=decrease:force_divisible_by=2"
 
 blob() { ooz show "$1" --json | jq -r "(.stop // .made_by.stop).data.$2"; }
 mkdir -p clips
@@ -41,6 +43,6 @@ while [ $r -lt "$side" ]; do
 done
 
 # shellcheck disable=SC2086
-ffmpeg -loglevel error -y $inputs -filter_complex "${graph}${stack}xstack=inputs=$n:layout=${layout#|}:fill=black" \
+ffmpeg -loglevel error -y $inputs -filter_complex "${graph}${stack}xstack=inputs=$n:layout=${layout#|}:fill=black,$FIT" \
   -c:v libx264 -crf 23 -pix_fmt yuv420p grid.mp4
 echo "grid.mp4: ${side}x${side} from $n games"
