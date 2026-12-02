@@ -13,8 +13,8 @@ import vizdoom as vzd
 from route import Route
 
 WAD = "/opt/doom/doom1.wad"
-MAX_STEPS = int(os.environ.get("DOOM_STEPS", "150"))   # model decisions per game
-TICS = int(os.environ.get("DOOM_TICS", "6"))           # game tics per decision (35 tics = 1 s)
+MAX_STEPS = int(os.environ.get("DOOM_STEPS", "280"))   # model decisions per game; ooz allows 300 model calls a session
+TICS = int(os.environ.get("DOOM_TICS", "8"))           # game tics per decision (35 tics = 1 s)
 CHANNEL = os.environ.get("DOOM_CHANNEL", "#doom")
 REASONING = os.environ.get("DOOM_REASONING", "none")   # OpenRouter reasoning effort: none, minimal, low, medium, high
 BLOCKED = int(os.environ.get("DOOM_BLOCKED", "8"))    # depth-buffer values below this: a wall right in front

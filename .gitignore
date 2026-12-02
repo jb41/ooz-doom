@@ -4,6 +4,8 @@ doom1.wad
 clips/
 *.mp4
 !media/*.mp4
-sessions.txt
+sessions*.txt
+to-delete.txt
+before.txt
 .DS_Store
 __pycache__/
