@@ -1,0 +1,9 @@
+.env
+.ooz/
+doom1.wad
+clips/
+*.mp4
+!media/*.mp4
+sessions.txt
+.DS_Store
+__pycache__/
