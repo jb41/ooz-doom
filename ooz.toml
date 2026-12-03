@@ -9,6 +9,7 @@ recipe = "doom"
 [limits]                                               # per game
 budget = 0.50                                          # USD; a 150-step game costs about $0.01
 timeout = "30m"
+sessions = 300                                         # running at once; a 25x9 word needs 225
 
 # The machine: ViZDoom and the shareware WAD, installed once and frozen into a node.
 [recipes.doom]
@@ -22,4 +23,11 @@ files = { "/opt/doom/doom1.wad" = "doom1.wad" }
 [harnesses.doom]
 command = "python3 /opt/doom/play.py"
 files = { "/opt/doom/play.py" = "play.py", "/opt/doom/route.py" = "route.py" }
+api = "openai-chat"
+
+# A pixel of a word (word/README.md): one agent per tile of a video wall, the screens together spell WORD.
+# ooz create --backend boat --harness pixel --label word
+[harnesses.pixel]
+command = "python3 /opt/doom/pixel.py"
+files = { "/opt/doom/pixel.py" = "word/pixel.py", "/opt/doom/route.py" = "route.py" }
 api = "openai-chat"

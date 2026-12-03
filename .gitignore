@@ -9,3 +9,5 @@ to-delete.txt
 before.txt
 .DS_Store
 __pycache__/
+tiles/
+wordstats.json

@@ -9,9 +9,11 @@ Three of sixteen reached the exit: [media/doom-4x4-exits.mp4](media/doom-4x4-exi
 ![Nine agents playing E1M1](media/doom-3x3.gif)
 
 
+There is also a second experiment in [word/](word/README.md): 225 agents spelling DOOM with their screens.
+
 ## Run it
 
-You need [ooz](https://github.com/jb41/ooz) 0.7.0 or newer, `jq`, `ffmpeg`, and `cloudflared` for the Boat sandboxes. You also need an OpenRouter key, and a Boat key on a plan that saves snapshots.
+You need [ooz](https://github.com/jb41/ooz) 0.8.0 or newer, `jq`, `ffmpeg`, and `cloudflared` for the Boat sandboxes. You also need an OpenRouter key, and a Boat key on a plan that saves snapshots.
 
 ```sh
 ./get-wad.sh                                   # shareware doom1.wad from archive.org
