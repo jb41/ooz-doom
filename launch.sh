@@ -1,6 +1,6 @@
 #!/bin/sh
 # ./launch.sh NODE N [ooz fork options...] > sessions.txt
-# Start N games from NODE in batches, and print one session ID per line.
+# Start N games from NODE in batches, and print one session ID per line. Pass --rm (ooz 0.7.0+) to keep no snapshots.
 # ooz starts at most 16 sessions per fork, and Boat's $100 plan allows 30 starts a minute (a rolling window).
 # 14 every 32 seconds keeps any minute at 28 or fewer. Set BATCH and PAUSE for other limits.
 set -eu
