@@ -23,19 +23,27 @@ WORD = os.environ.get("WORD", "DOOM")
 STEPS = int(os.environ.get("DOOM_STEPS", "280"))
 TICS = int(os.environ.get("DOOM_TICS", "8"))
 PLAN = os.environ.get("PLAN_CHANNEL", "#plan")
-INK_MAX = float(os.environ.get("INK_MAX", "24"))      # screen brightness (0-255) that counts as ink
-PAPER_MIN = float(os.environ.get("PAPER_MIN", "95"))  # ... and as paper
+INK_MAX = float(os.environ.get("INK_MAX", "28"))      # screen brightness (0-255) that counts as ink
+PAPER_MIN = float(os.environ.get("PAPER_MIN", "85"))  # ... and as paper
 PLAN_EVERY = int(os.environ.get("PLAN_EVERY", "6"))   # steps between looks at the board
 PLAN_CALLS = int(os.environ.get("PLAN_CALLS", "12"))
+CAMERA = os.environ.get("CAMERA", "") not in ("", "0")   # word/camera.py posts a map of the wall on #camera
+CAM_EVERY = int(os.environ.get("CAM_EVERY", "10"))    # steps between a status post on #pixels and a look at #camera
 MOVE_TOKENS = int(os.environ.get("MOVE_TOKENS", "3000"))  # a move with reasoning; at 1500, 776 of ~60k calls came back empty
 PLAN_TOKENS = int(os.environ.get("PLAN_TOKENS", "4000"))  # the plan call reasons longer than a move; 600 cut it off  # model calls for the plan at most (ooz allows 300 a session)
 REASONING = os.environ.get("DOOM_REASONING", "low")
-WALL_LIMIT = float(os.environ.get("DOOM_WALL_LIMIT", "900"))  # seconds; after that the remaining steps are HOLD, no model
+WALL_LIMIT = float(os.environ.get("DOOM_WALL_LIMIT", "1500"))  # seconds; after that the remaining steps are HOLD, no model
+HINT_AFTER = int(os.environ.get("HINT_AFTER", "0"))   # moves without ever being on target, then a compass to a fitting
+                                                     # spot; 0 = off: its routes can lead through walls it cannot pass
+LOCK_AFTER = int(os.environ.get("LOCK_AFTER", "5"))   # moves on target in a row, then the harness holds the pose itself
+DESIGNERS = int(os.environ.get("DESIGNERS", "12"))    # the first tiles (row by row) are the type designers
+DESIGN_S = float(os.environ.get("DESIGN_S", "180"))   # the font contest lasts this long after the first proposal
 BASE = os.environ["OPENAI_BASE_URL"].rstrip("/")
 KEY = os.environ["OPENAI_API_KEY"]
 MODEL = os.environ.get("OOZ_MODEL_NAME", "ooz")
 BRIDGE = shutil.which("ooz-bridge") or "/opt/ooz/bin/ooz-bridge"
 ME = f"r{ROW}c{COL}"
+DESIGNER = ROW * GW + COL < DESIGNERS
 FIRST_ROOM = (704, -3648, 1344, -2880)                # E1M1's start room, read from doom1.wad (sectors 37, 38, 39)
 ROOM_EXITS = [(1280, -2880), (704, -3232)]           # its two ways out: north to the hall, west to the side passage
 BLOCKED = int(os.environ.get("DOOM_BLOCKED", "8"))    # depth-buffer values below this: a wall right in front
@@ -54,25 +62,38 @@ WALL = (f"You are one tile of a video wall of {GW} columns x {GH} rows. Tile (ro
         f"rows grow downward, columns grow to the right. You are row {ROW}, col {COL} ({ME}). Every tile shows one "
         f"Doom player's screen. Together the tiles must spell the word \"{WORD}\" across the whole wall: ink tiles show "
         f"a dark screen, paper tiles a bright one.")
+CAMERA_NOTE = (
+    " A camera photographs the whole wall every few seconds and you get its latest picture in the readout: one "
+    "character per tile, row 0 first: '#' ink on target, '.' paper on target, 'x' ink not dark yet, 'o' paper not "
+    "bright yet, '?' no report yet; '@' is you. Use it to see how the word looks and how much your tile matters."
+) if CAMERA else ""
 SYSTEM_GAME = (
-    WALL + " You play Doom (1993), map E1M1, in first person. First walk out of the room you start in. Then roam the "
+    WALL + CAMERA_NOTE + " You play Doom (1993), map E1M1, in first person. First walk out of the room you start in. Then roam the "
     "map, turn around, look at walls, doorways and corridors, and find a spot where your screen matches your target "
     "(dark for ink, bright for paper). When it does, HOLD and keep holding. The photo is your screen at your last "
     "step. Do not die: if a monster attacks, turn to it and SHOOT until it is dead. Do not press USE on the exit "
     "switch. Each turn you get the current frame and a readout. Reply with exactly one action word from: "
     + ", ".join(ACTIONS) + ". No other text."
 )
+ROLE = (
+    " You are one of the TYPE DESIGNERS. Propose a distinctive pixel font for the word: bold, serif, rounded, italic, "
+    "outlined, stencil, blocky, whatever reads clearly from far away on this wall, and make it different from what is "
+    "already on the board. Then review the others: say what works and what does not, and vote for the best one, "
+    "yours or not. You may propose at most twice." if DESIGNER else
+    " You are a VOTER. Read the proposals, judge which one reads most clearly as the word on this wall, say why in a "
+    "short line if you like, and vote for it. You may change your vote while the contest runs."
+)
 SYSTEM_PLAN = (
-    WALL + f" The agents agree on the bitmap on the board channel {PLAN}. A bitmap is {GH} lines of exactly {GW} "
-    "characters, '#' for ink and '.' for paper, line 1 = row 0. Rule: the plan is the EARLIEST valid bitmap that "
-    "more tiles adopted than objected to (a fresh one with no objections counts too), and everyone follows it. Before you adopt a bitmap, check that people looking at the "
-    f"wall would read it as \"{WORD}\" and not as something else. Be a critical reviewer: draw the bitmap in your "
-    "head row by row and name the letter a stranger would see in it. If that is not the right letter, or the shape is "
-    "clumsy, OBJECT and propose a better one: agreeing to a bad plan is worse than objecting. You see the board below. Reply in exactly one of these forms:\n"
-    "ADOPT <note id>                follow that bitmap\n"
-    "OBJECT <note id> <why>         say what is wrong with that bitmap\n"
-    f"PROPOSE                        then {GH} lines of the bitmap you propose\n"
-    "SAY <one short line>           talk to the others"
+    WALL + ROLE + f" The board channel is {PLAN}. A bitmap is {GH} lines of exactly {GW} characters, '#' for ink and "
+    "'.' for paper, line 1 = row 0. The font contest runs for a few minutes after the first proposal; each tile's "
+    "latest vote counts. When it closes, the bitmap with the most votes (minus objections) becomes the plan and "
+    f"everyone paints it. Check every proposal critically: draw it in your head row by row and name what a stranger "
+    f"would read. A bitmap that does not read as \"{WORD}\" deserves an objection. Reply with one of these lines, or "
+    "with a VOTE or OBJECT line followed by a SAY line that tells the others why:\n"
+    "PROPOSE <a few words naming the style>   then the bitmap lines\n"
+    "VOTE <note id>                           your vote (you may change it later)\n"
+    "OBJECT <note id> <why>                   what is wrong with that bitmap\n"
+    "SAY <one short line>                     talk to the others: what you like, what you would change"
 )
 
 
@@ -107,8 +128,8 @@ def bitmap(text):
     return rows[:GH] if len(rows) >= GH else None
 
 
-def chat(system, content, max_tokens=1500):
-    body = {"model": MODEL, "temperature": 0.4, "max_tokens": max_tokens, "reasoning": {"effort": REASONING},
+def chat(system, content, max_tokens=1500, temperature=0.4):
+    body = {"model": MODEL, "temperature": temperature, "max_tokens": max_tokens, "reasoning": {"effort": REASONING},
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}]}
     req = urllib.request.Request(BASE + "/chat/completions", json.dumps(body).encode(),
                                  {"Content-Type": "application/json", "Authorization": "Bearer " + KEY})
@@ -141,74 +162,80 @@ def objections(notes):
     return out
 
 
-def adoptions(notes):
-    """note id -> how many tiles adopted it."""
-    out = {}
+B32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+
+def ulid_s(u):
+    v = 0
+    for ch in u[:10]:
+        v = v * 32 + B32.index(ch)
+    return v / 1000
+
+
+def votes(notes):
+    """note id -> votes, counting each tile's latest vote."""
+    last = {}
     for n in notes:
-        m = re.match(r"r\d+c\d+: adopting ([0-9A-Z]{26})", n.get("text", ""))
+        m = re.match(r"(r\d+c\d+): votes for ([0-9A-Z]{26})", n.get("text", ""))
         if m:
-            out[m.group(1)] = out.get(m.group(1), 0) + 1
+            last[m.group(1)] = m.group(2)
+    out = {}
+    for v in last.values():
+        out[v] = out.get(v, 0) + 1
     return out
 
 
-def current_plan(notes):
-    """(id, bitmap) of the earliest valid bitmap that more tiles adopted than objected to, or None.
-    A fresh bitmap nobody has objected to counts too."""
-    objected, adopted = objections(notes), adoptions(notes)
-    for n in notes:
-        bm = bitmap(n.get("text", ""))
-        no = len(objected.get(n["id"], []))
-        if bm and (no == 0 or adopted.get(n["id"], 0) > no):
-            return n["id"], bm
-    return None
+def contest(notes):
+    """(proposals as [(id, bitmap, score)], seconds left or None before the first proposal, elected (id, bitmap) or None)."""
+    vs, ob = votes(notes), objections(notes)
+    props = [(n["id"], bm, vs.get(n["id"], 0) - len(ob.get(n["id"], []))) for n in notes if (bm := bitmap(n.get("text", "")))]
+    if not props:
+        return props, None, None
+    left = DESIGN_S - (time.time() - ulid_s(props[0][0]))
+    best = max(props, key=lambda p: p[2])          # max keeps the first of equals: the earliest wins a tie
+    return props, left, ((best[0], best[1]) if left <= 0 else None)
+
+
+PROPOSED = []
 
 
 def plan_turn(state):
-    """One look at the board. Returns the adopted bitmap or None; posts what the model decides."""
+    """One look at the board while the contest runs; posts what the model decides."""
     notes = board()
-    current = current_plan(notes)
-    objected = objections(notes)
-    lines, adopted = [], adoptions(notes)
-    for n in notes:
-        text = n.get("text", "")
-        if re.match(r"r\d+c\d+: adopting ", text):
-            continue
-        if re.match(r"r\d+c\d+: final ", text):
-            continue
-        bm = bitmap(text)
-        tag = ""
-        if bm:
-            who = objected.get(n["id"], [])
-            tag = f" (valid bitmap; adopted by {adopted.get(n['id'], 0)}, objected to by {len(who)}"
-            tag += ": THE CURRENT PLAN)" if current and n["id"] == current[0] else ")"
-        lines.append(f"[{n['id']}]{tag}:\n{text}")
-    lines = lines[:12] + (["..."] if len(lines) > 30 else []) + lines[max(12, len(lines) - 18):]
+    props, left, _ = contest(notes)
+    lines = []
+    for pid, bm, score in props:
+        text = next(n.get("text", "") for n in notes if n["id"] == pid)
+        lines.append(f"[{pid}] score {score}:\n{text}")
+    talk = [n.get("text", "") for n in notes if not bitmap(n.get("text", ""))
+            and not re.match(r"r\d+c\d+: (votes for|final) ", n.get("text", ""))]
+    lines += talk[-15:]
+    vs = votes(notes)
+    if vs:
+        lines.append("Votes so far: " + ", ".join(f"{k}: {v}" for k, v in vs.items()))
+    clock = (f"The contest closes in {left:.0f} s." if left is not None else
+             "No proposal yet: the contest starts with the first one.")
     seen = "\n\n".join(lines) or "(the board is empty)"
-    answer = chat(SYSTEM_PLAN, f"Board {PLAN}, oldest first:\n\n{seen}\n\nYour move ({ME}):", PLAN_TOKENS)
+    answer = chat(SYSTEM_PLAN, f"Board {PLAN}, oldest first:\n\n{seen}\n\n{clock} Your move ({ME}):",
+                  PLAN_TOKENS, 0.9 if DESIGNER else 0.5)
     log(f"plan: {answer[:200]!r}")
-    if answer.upper().startswith("OBJECT"):
-        m = re.search(r"[0-9A-Z]{26}", answer)
-        why = answer[m.end():].strip() if m else answer[6:].strip()
-        if m:
-            bridge("post", PLAN, f"{ME} objects to {m.group(0)}: {why[:300]}", "--re", m.group(0))
+    lines_out = [l.strip() for l in answer.splitlines() if l.strip()]
+    head = lines_out[0] if lines_out else ""
+    if head.upper().startswith("PROPOSE"):
         bm = bitmap(answer)
-        if bm:
-            bridge("post", PLAN, f"{ME} proposes:\n" + "\n".join(bm))
-    elif answer.upper().startswith("ADOPT"):
-        m = re.search(r"[0-9A-Z]{26}", answer)
-        pick = next((n for n in notes if m and n["id"] == m.group(0)), None)
-        bm = pick and bitmap(pick.get("text", ""))
-        if bm:
-            ink = bm[ROW][COL] == "#"
-            bridge("post", PLAN, f"{ME}: adopting {pick['id']}, I am {'INK' if ink else 'PAPER'}", "--re", pick["id"])
-            return pick["id"], bm
-    elif answer.upper().startswith("PROPOSE"):
-        bm = bitmap(answer)
-        if bm:
-            bridge("post", PLAN, f"{ME} proposes:\n" + "\n".join(bm))
-    elif answer.upper().startswith("SAY"):
-        bridge("post", PLAN, f"{ME}: {answer[3:].strip()[:300]}")
-    return None
+        if bm and len(PROPOSED) < 2:
+            PROPOSED.append(1)
+            bridge("post", PLAN, f"{ME} proposes ({head[7:].strip()[:60]}):\n" + "\n".join(bm))
+        return
+    for line in lines_out[:2]:                          # a vote or an objection, and a remark
+        ids = re.findall(r"[0-9A-Z]{26}", line)
+        word = line.upper()
+        if word.startswith(("VOTE", "ADOPT")) and ids and any(p[0] == ids[0] for p in props):
+            bridge("post", PLAN, f"{ME}: votes for {ids[0]}", "--re", ids[0])
+        elif word.startswith("OBJECT") and ids:
+            bridge("post", PLAN, f"{ME} objects to {ids[0]}: {line[line.index(ids[0]) + 26:].strip()[:300]}", "--re", ids[0])
+        elif word.startswith("SAY"):
+            bridge("post", PLAN, f"{ME}: {line[3:].strip()[:300]}")
 
 
 def setup_game():
@@ -251,6 +278,71 @@ def thirds(frame):
     return [round(float(y[:, a:b][SCENE[:, a:b]].mean())) for a, b in ((0, 107), (107, 213), (213, 320))]
 
 
+ROUTE = Route(WAD, "E1M1")
+_spots = json.load(open("/opt/doom/spots.json"))     # word/spots.json: light-map points with a dark or bright view
+SPOTS = {k: [p for p in v if not (FIRST_ROOM[0] <= p[0] <= FIRST_ROOM[2] and FIRST_ROOM[1] <= p[1] <= FIRST_ROOM[3])]
+         for k, v in (("INK", _spots["ink"]), ("PAPER", _spots["paper"]))}
+
+
+def dijkstra(start, reverse=False):
+    """Path lengths over the map's portals from sector start (to it, with reverse): {sector: (distance, hop, midpoint)}."""
+    graph = {}
+    for a, outs in ROUTE.portals.items():
+        for b, mid in outs:
+            graph.setdefault(b if reverse else a, []).append((a if reverse else b, mid))
+    best, heap = {start: (0.0, None, None)}, [(0.0, start, None)]
+    import heapq
+    while heap:
+        d, sct, at = heapq.heappop(heap)
+        if best[sct][0] < d:
+            continue
+        for nxt, mid in graph.get(sct, []):
+            nd = d + (math.dist(at, mid) if at else 0.0)
+            if nxt not in best or nd < best[nxt][0]:
+                best[nxt] = (nd, sct, mid)
+                heapq.heappush(heap, (nd, nxt, mid))
+    return best
+
+
+class Compass:
+    """Leads a tile that has not found its target to one of the nearest light-map spots where it can."""
+
+    def __init__(self):
+        self.spot, self.back, self.since = None, None, 0
+
+    def pick(self, x, y, target):
+        here = ROUTE.sector_at(x, y)
+        if here is None:
+            return
+        dist = dijkstra(here)
+        cands = sorted((dist[p[2]][0] + math.dist((x, y), (p[0], p[1])), p) for p in SPOTS[target] if p[2] in dist)
+        if cands:
+            self.spot = random.choice(cands[:5])[1]
+            self.back = dijkstra(self.spot[2], reverse=True)   # hop[sector] -> the next sector on the way to the spot
+            self.since = 0
+
+    def line(self, x, y, ang, target):
+        if self.spot is None:
+            self.pick(x, y, target)
+        if self.spot is None:
+            return ""
+        self.since += 1
+        sx, sy = self.spot[0], self.spot[1]
+        here = ROUTE.sector_at(x, y)
+        if math.dist((x, y), (sx, sy)) < 64 and self.since > 15:
+            self.pick(x, y, target)                     # there, and still no luck: try another spot
+            return ""
+        if here == self.spot[2] or here is None or here not in self.back:
+            tx, ty, left = sx, sy, math.dist((x, y), (sx, sy))
+        else:
+            d, hop, mid = self.back[here]
+            tx, ty, left = mid[0], mid[1], d + math.dist((x, y), mid)
+        kind = "dark" if target == "INK" else "bright"
+        return (f" Hint: you have not found your target yet. A spot where a {kind} view is possible is "
+                f"{bearing(x, y, ang, tx, ty)}, about {left:.0f} units along the corridors; go there and turn around "
+                f"slowly to find the {'darkest' if target == 'INK' else 'brightest'} view.")
+
+
 def bearing(x, y, ang, tx, ty):
     rel = (math.degrees(math.atan2(ty - y, tx - x)) - ang + 540) % 360 - 180      # + = to the left
     return "ahead" if abs(rel) < 20 else (f"{abs(rel):.0f} degrees to your left" if rel > 0 else f"{abs(rel):.0f} degrees to your right")
@@ -263,7 +355,7 @@ def walls(depth):
     return f"Walls: left {word(raw[0])}, ahead {word(raw[1])}, right {word(raw[2])}."
 
 
-def readout(state, step, target, left_room, trail, streak):
+def readout(state, step, target, left_room, trail, streak, hint=""):
     x, y, ang, hp, ammo, kills = state.game_variables
     b = lum(state.screen_buffer)
     t = thirds(state.screen_buffer)
@@ -293,8 +385,27 @@ def readout(state, step, target, left_room, trail, streak):
         seen.append(f"{l.object_name} ({'left' if cx < 107 else 'center' if cx < 213 else 'right'})")
     return (f"Step {step} of {STEPS} (the photo is at step {STEPS}). Health {hp:.0f}, ammo {ammo:.0f}. "
             f"Screen brightness {b:.0f} (0-255; by thirds: left {t[0]}, centre {t[1]}, right {t[2]}). {goal} {where} {walls(state.depth_buffer)} "
-            f"{'STUCK: you have not moved for 3 turns. ' if stuck else ''}"
+            f"{'STUCK: you have not moved for 3 turns. ' if stuck else ''}{hint} "
             f"In view: {', '.join(seen) or 'nothing alive'}."), b, ok
+
+
+CAMERA_SEEN = []
+
+
+def camera_view():
+    """The latest picture on #camera with this tile marked '@', or None."""
+    try:
+        CAMERA_SEEN.extend(json.loads(bridge("read", "#camera", "--limit", "200", "--json") or "[]"))
+    except json.JSONDecodeError:
+        pass
+    if not CAMERA_SEEN:
+        return None
+    lines = CAMERA_SEEN[-1].get("text", "").splitlines()
+    head, rows = lines[0] if lines else "", [l for l in lines[1:] if len(l) == GW]
+    if len(rows) != GH:
+        return None
+    rows[ROW] = rows[ROW][:COL] + "@" + rows[ROW][COL + 1:]
+    return head + "\n" + "\n".join(rows)
 
 
 def act(frame, text, history):
@@ -311,7 +422,9 @@ def act(frame, text, history):
 def main():
     g = setup_game()
     frames, history, trail = [], [], []
-    target, plan, left_room, streak, plan_calls = None, None, False, 0, 0
+    target, plan, left_room, streak, plan_calls, view = None, None, False, 0, 0, None
+    locked, lock_hp = False, 0.0
+    compass, ever_on = Compass(), False
     step = 0
     t0 = time.time()
     frozen = False
@@ -333,32 +446,48 @@ def main():
         x, y = s.game_variables[0], s.game_variables[1]
         if not (FIRST_ROOM[0] - 16 <= x <= FIRST_ROOM[2] + 16 and FIRST_ROOM[1] - 16 <= y <= FIRST_ROOM[3] + 16):
             left_room = True
-        if (step == 1 or step % PLAN_EVERY == 0) and plan_calls < PLAN_CALLS:
-            changed = plan is not None and (current_plan(board()) or (None,))[0] != plan[0]
-            if plan is None or changed:
-                if changed:
-                    log(f"step {step}: the plan changed on the board, looking again")
-                plan_calls += 1
-                try:
-                    plan = plan_turn(s) or (None if changed else plan)
-                except Exception as e:
-                    log("plan turn failed:", e)
-                if plan:
-                    target = "INK" if plan[1][ROW][COL] == "#" else "PAPER"
-                    log(f"step {step}: plan {plan[0]} adopted, I am {target}")
-                else:
-                    target = None
-        text, b, ok = readout(s, step, target, left_room, trail, streak)
+        if plan is None and (step == 1 or step % PLAN_EVERY == 0):
+            try:
+                _, _, plan = contest(board())
+                if plan is None and plan_calls < PLAN_CALLS:
+                    plan_calls += 1
+                    plan_turn(s)
+            except Exception as e:
+                log("plan turn failed:", e)
+            if plan:
+                target = "INK" if plan[1][ROW][COL] == "#" else "PAPER"
+                log(f"step {step}: plan {plan[0]} elected, I am {target}")
+        hint = ""
+        if HINT_AFTER and target and left_room and not ever_on and step >= HINT_AFTER:
+            hint = compass.line(x, y, s.game_variables[2], target)
+        text, b, ok = readout(s, step, target, left_room, trail, streak, hint)
+        ever_on = ever_on or ok
         streak = streak + 1 if ok else 0
-        try:
-            action = act(s.screen_buffer, text, history)
-        except Exception as e:                         # out of budget: stand still, keep the video going
-            log(f"step {step}: no move from the model ({e}); holding")
-            action = "HOLD"
+        hp = s.game_variables[3]
+        if locked and hp < lock_hp:
+            locked = False
+            log(f"step {step}: attacked while holding (health {hp:.0f}), back to the model")
+        if not locked and target and streak >= LOCK_AFTER:
+            locked, lock_hp = True, hp
+            log(f"step {step}: on target for {streak} moves, holding the pose")
+        if CAMERA and (step == 1 or step % CAM_EVERY == 0):
+            bridge("post", "#pixels", f"{ME} {target or 'none'} {b:.0f} {'on' if ok else 'off'}")
+            view = camera_view() or view
+        if CAMERA and view:
+            text += "\nCamera, the whole wall (you are @):\n" + view
+        if locked:
+            action = "HOLD"                            # the harness keeps the pose: no model call, no drifting off
+        else:
+            try:
+                action = act(s.screen_buffer, text, history)
+            except Exception as e:                     # out of budget: stand still, keep the video going
+                log(f"step {step}: no move from the model ({e}); holding")
+                action = "HOLD"
         if action == "HOLD" and not left_room:
             action = random.choice(["FORWARD", "TURN_LEFT", "TURN_RIGHT"])   # the first room is not a place to settle
         history.append(action)
-        log(f"step {step}: {action} | {text}")
+        if not locked or streak == LOCK_AFTER:
+            log(f"step {step}: {action} | {text}")
         g.set_action(ACTIONS[action])
         for _ in range(TICS):
             g.advance_action(1)
@@ -375,7 +504,7 @@ def main():
     bridge("post", PLAN, f"{ME}: final {target or 'no plan'}, brightness {final:.0f}, {'on target' if ok else 'off target'}")
 
     imageio.mimwrite("/work/game.mp4", frames or [np.zeros((240, 320, 3), np.uint8)], fps=35,
-                     codec="libx264", quality=5, macro_block_size=8)
+                     codec="libx264", quality=4, macro_block_size=8)   # a smaller file to read back
     video = open("/work/game.mp4", "rb").read()
     log(f"video: {len(frames)} frames, {len(video) // 1024} KB")
     sys.stdout.write(base64.b64encode(video).decode())

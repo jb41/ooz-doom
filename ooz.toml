@@ -29,5 +29,12 @@ api = "openai-chat"
 # ooz create --backend boat --harness pixel --label word
 [harnesses.pixel]
 command = "python3 /opt/doom/pixel.py"
-files = { "/opt/doom/pixel.py" = "word/pixel.py", "/opt/doom/route.py" = "route.py" }
+files = { "/opt/doom/pixel.py" = "word/pixel.py", "/opt/doom/route.py" = "route.py", "/opt/doom/spots.json" = "word/spots.json" }
 api = "openai-chat"
+
+# OpenRouter routed to the fastest host for each call; the word run uses it:
+# ooz create --backend boat --harness pixel --model or-fast/deepseek/deepseek-v4.1-flash-1017 --label word
+[providers.or-fast]
+url = "https://openrouter.ai/api/v1"
+key_env = "OPENROUTER_API_KEY"
+params = { provider = { sort = "latency" }, usage = { include = true } }
