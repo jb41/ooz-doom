@@ -30,7 +30,7 @@ PLAN_CALLS = int(os.environ.get("PLAN_CALLS", "12"))
 CAMERA = os.environ.get("CAMERA", "") not in ("", "0")   # word/camera.py posts a map of the wall on #camera
 CAM_EVERY = int(os.environ.get("CAM_EVERY", "10"))    # steps between a status post on #pixels and a look at #camera
 MOVE_TOKENS = int(os.environ.get("MOVE_TOKENS", "3000"))  # a move with reasoning; at 1500, 776 of ~60k calls came back empty
-PLAN_TOKENS = int(os.environ.get("PLAN_TOKENS", "4000"))  # the plan call reasons longer than a move; 600 cut it off  # model calls for the plan at most (ooz allows 300 a session)
+PLAN_TOKENS = int(os.environ.get("PLAN_TOKENS", "4000" if GW * GH <= 400 else "20000"))  # the plan call reasons longer than a move; 600 cut it off  # model calls for the plan at most (ooz allows 300 a session)
 REASONING = os.environ.get("DOOM_REASONING", "low")
 WALL_LIMIT = float(os.environ.get("DOOM_WALL_LIMIT", "1500"))  # seconds; after that the remaining steps are HOLD, no model
 HINT_AFTER = int(os.environ.get("HINT_AFTER", "0"))   # moves without ever being on target, then a compass to a fitting
@@ -85,7 +85,7 @@ ROLE = (
 )
 SYSTEM_PLAN = (
     WALL + ROLE + f" The board channel is {PLAN}. A bitmap is {GH} lines of exactly {GW} characters, '#' for ink and "
-    "'.' for paper, line 1 = row 0. The font contest runs for a few minutes after the first proposal; each tile's "
+    f"'.' for paper, line 1 = row 0. A blank row is exactly this wide: {'.' * GW} The font contest runs for a few minutes after the first proposal; each tile's "
     "latest vote counts. When it closes, the bitmap with the most votes (minus objections) becomes the plan and "
     f"everyone paints it. Check every proposal critically: draw it in your head row by row and name what a stranger "
     f"would read. A bitmap that does not read as \"{WORD}\" deserves an objection. Reply with one of these lines, or "
@@ -121,11 +121,19 @@ def board():
             return SEEN
 
 
+SLACK = max(1, GW // 20)                              # on a wide wall a model miscounts a row by a character or two
+
+
 def bitmap(text):
-    """The bitmap in a note, or None: GH lines of GW characters from '#' and '.'."""
+    """The bitmap in a note, or None: GH lines of GW characters from '#' and '.'. A row a little too short or too long
+    is padded with '.' or cut, and a row or two missing at the bottom is blank, so a near miss on a wide wall still counts."""
     rows = [l.strip() for l in text.splitlines() if re.fullmatch(r"[#.]+", l.strip() or "x")]
-    rows = [l for l in rows if len(l) == GW]
-    return rows[:GH] if len(rows) >= GH else None
+    rows = [l for l in rows if abs(len(l) - GW) <= SLACK]
+    if len(rows) < GH - SLACK or not rows:
+        return None
+    rows = [(l + "." * GW)[:GW] for l in rows[:GH]]
+    rows += ["." * GW] * (GH - len(rows))
+    return rows if any("#" in l for l in rows) else None
 
 
 def chat(system, content, max_tokens=1500, temperature=0.4):

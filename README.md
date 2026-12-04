@@ -9,7 +9,9 @@ Three of sixteen reached the exit: [media/doom-4x4-exits.mp4](media/doom-4x4-exi
 ![Nine agents playing E1M1](media/doom-3x3.gif)
 
 
-There is also a second experiment in [word/](word/README.md): 225 agents spelling DOOM with their screens.
+There is also a second experiment in [word/](word/README.md): 1337 agents spelling DOOM with their screens.
+
+![1337 agents spelling DOOM](media/doom-1337-agents.png)
 
 ## Run it
 
